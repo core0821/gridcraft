@@ -20,8 +20,10 @@ pub(crate) struct Runtime {
 }
 
 impl Default for Runtime {
+    /// Checks are off: the releases they find are the original project's, and installing one would
+    /// replace this modified version.
     fn default() -> Self {
-        Self { updater: Updater::new(&crate::UPDATE_APP, VERSION), startup: false, manual: false }
+        Self { updater: Updater::new(&crate::UPDATE_APP, VERSION).with_checks_enabled(false), startup: false, manual: false }
     }
 }
 
@@ -239,6 +241,18 @@ mod tests {
             next_frame(&mut harness);
             assert_eq!(opened.borrow().as_slice(), expected_calls, "close must not replay any link: {status:?}");
         }
+    }
+
+    #[test]
+    fn this_version_never_looks_for_the_original_releases() {
+        let mut app = SheetApp::new(gridcraft_engine::Session::new(), Default::default());
+        let ctx = egui::Context::default();
+        start(&mut app, false);
+        tick(&mut app, &ctx);
+        assert_eq!(app.updates_rt.updater.status(), &Status::Idle, "the check at start is skipped without a message");
+        start(&mut app, true);
+        tick(&mut app, &ctx);
+        assert_eq!(app.updates_rt.updater.status(), &Status::Off, "a requested check says that checks are off");
     }
 
     #[test]
