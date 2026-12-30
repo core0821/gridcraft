@@ -102,6 +102,12 @@ impl SheetApp {
         if seen == self.fonts_seen {
             return;
         }
+        // This frame's keys and clicks would be lost with its paint: bind on the next quiet frame.
+        let has_input = ctx.input(|i| i.events.iter().any(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::MouseMoved(_))));
+        if has_input {
+            ctx.request_repaint();
+            return;
+        }
         let used = self.used_fonts();
         self.fonts_seen = seen;
         if used == self.fonts_bound {

@@ -118,12 +118,13 @@ impl SheetApp {
     /// visuals. Workbook-specific fonts are bound later, once the scan is done (see [`logic`]).
     ///
     /// [`logic`]: SheetApp::logic
-    pub fn setup_context(ctx: &egui::Context, dark: bool) {
-        crate::fonts::start_scan();
-        Self::setup_context_for_language(ctx, dark, i18n::Language::En);
+    pub fn setup_context(ctx: &egui::Context, dark: bool, language: i18n::Language) {
+        crate::fonts::start_scan(ctx);
+        Self::setup_context_for_language(ctx, dark, language);
     }
 
-    /// Sets up fonts and visuals for a specific persisted interface language.
+    /// Sets up fonts and visuals for a specific persisted interface language, without listing the
+    /// machine's fonts: an app calls [`Self::setup_context`] at startup.
     pub fn setup_context_for_language(ctx: &egui::Context, dark: bool, language: i18n::Language) {
         #[cfg(target_arch = "wasm32")]
         crate::framework::install_web_fonts(ctx, language);

@@ -541,6 +541,11 @@ fn font_name_box_left_aligns_short_and_long_names() -> Result<(), String> {
             })
             .ok_or("font name was not painted inside its button")?;
         let inset = text_x - rect.left();
+        let arrow = h.output().shapes.iter().any(|shape| {
+            let drawn = shape.shape.visual_bounding_rect();
+            !matches!(shape.shape, egui::Shape::Text(_)) && drawn.width() < 16.0 && drawn.left() > rect.right() - 24.0 && rect.contains_rect(drawn)
+        });
+        assert!(arrow, "{name}: the box has no dropdown arrow at its right");
         assert!((0.0..=10.0).contains(&inset), "{name}: expected a small left inset, got {inset}");
     }
     Ok(())

@@ -95,6 +95,18 @@ pub(crate) enum ComboResult {
     Picked(String),
 }
 
+/// The closed box of a ribbon dropdown: its value at the left, cut short when it is too long, and
+/// the dropdown arrow at the right, as on the Font Size box.
+pub(super) fn select_box(ui: &mut Ui, value: &str, size: egui::Vec2) -> egui::Response {
+    let color = Tokens::get(ui.ctx()).text_dim;
+    let arrow = egui::Atom::paint(vec2(10.0, 16.0), move |ui, args| {
+        let rect = Rect::from_center_size(args.rect.center(), vec2(16.0, 16.0));
+        crate::icons::paint(ui.painter(), rect, crate::icons::Icon::Chevron, color);
+    });
+    let text = egui::RichText::new(value).font(theme::ui_font(12.5));
+    ui.add_sized(size, egui::Button::new(text).right_text(arrow).truncate())
+}
+
 /// Excel-style dropdown: a filter field (type to narrow the list) plus arrow/Enter selection.
 /// `items` are `(value, display)`; the value is what comes back. When `forced` (keytip invoke)
 /// or clicked, the popup opens, focuses the filter field, and selects its text.
