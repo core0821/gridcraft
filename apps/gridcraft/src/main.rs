@@ -50,6 +50,9 @@ use serde_json::json;
 struct App {
     app: SheetApp,
     windows: DocWindows,
+    /// The colours last given to the window's title bar (`match_title_bar`).
+    #[cfg(target_os = "windows")]
+    title_bar: Option<(egui::Color32, egui::Color32)>,
     #[cfg(target_os = "macos")]
     menu: Option<native_menu::NativeMenu>,
     #[cfg(target_os = "macos")]
@@ -58,6 +61,27 @@ struct App {
     nightly: nightly_session::Shared,
     /// Whether this window already told the user the previous session did not finish.
     nightly_notice_shown: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl App {
+    /// Gives the main window's title bar the theme's own colours (Windows 11; older versions ignore
+    /// it), from the first frame, before the window shows. Unlike the light or dark mode they don't
+    /// follow the system's setting, so the file name is always readable.
+    fn match_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use winit::platform::windows::{Color, WindowExtWindows as _};
+        let t = gridcraft_ui_egui::theme::Tokens::get(ctx);
+        let colors = (t.window, t.text);
+        if self.title_bar == Some(colors) {
+            return;
+        }
+        if let Some(window) = frame.winit_window() {
+            let color = |c: egui::Color32| Color::from_rgb(c.r(), c.g(), c.b());
+            window.set_title_background_color(Some(color(t.window)));
+            window.set_title_text_color(color(t.text));
+            self.title_bar = Some(colors);
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -93,6 +117,8 @@ impl eframe::App for App {
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         gridcraft_ui_egui::framework::before_ui(ui.ctx(), &*frame);
+        #[cfg(target_os = "windows")]
+        self.match_title_bar(ui.ctx(), frame);
         let windows = &mut self.windows;
         self.app.with_agent_input(|app| windows.show(app, ui));
     }
@@ -795,6 +821,8 @@ fn main() -> eframe::Result<()> {
                 Ok(Box::new(App {
                     app,
                     windows,
+                    #[cfg(target_os = "windows")]
+                    title_bar: None,
                     #[cfg(target_os = "macos")]
                     menu: None,
                     #[cfg(target_os = "macos")]
