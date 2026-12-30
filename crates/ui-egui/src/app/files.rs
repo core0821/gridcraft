@@ -27,6 +27,21 @@ impl SheetApp {
         self.show_open_warnings(r);
     }
 
+    /// What follows a `file.reload` that read the file: its notices, and nothing left that points
+    /// into the content it replaced.
+    pub(super) fn after_reload(&mut self, r: &Json) {
+        if r.get("reloaded").and_then(Json::as_bool) != Some(true) {
+            return;
+        }
+        self.selected_object = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(uid) = self.session.active().map(|d| d.uid) {
+            self.agent_changed.remove(&uid);
+        }
+        self.show_open_warnings(r);
+        self.toast = Some(("Refreshed from the file".into(), super::now_ms()));
+    }
+
     /// Turns the `warnings` a `file.open` result carries into an info-bar notice, choosing the
     /// most important one. The Sheets fallback advisory stays visible alongside other warnings.
     pub fn show_open_warnings(&mut self, r: &Json) {
@@ -144,6 +159,11 @@ impl SheetApp {
             self.ui.autosave && self.editor.is_none() && self.text_box_editor.is_none() && now - self.grid.last_autosave > 2000.0 && dirty_xlsx;
         if autosave_due {
             self.grid.last_autosave = now;
+            // Nor does it replace what another program saved: the notice about it (`file_watch`) says so.
+            if self.changed_elsewhere().is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_secs(2));
+                return;
+            }
             // AutoSave never drops something on its own: it waits for a Save, which asks.
             let losses = self.save_losses_to_ask(&SaveRequest::Command { id: "file.save".into(), params: json!({}) });
             if !losses.is_empty() {

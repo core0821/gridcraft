@@ -1135,6 +1135,19 @@ pub fn read_file(path: &str) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
+/// What tells one state of a file on disk from another without reading it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskStamp {
+    pub modified: std::time::SystemTime,
+    pub len: u64,
+}
+
+/// The state of the file at `path`, or `None` when it can't be asked (missing, or in a browser).
+pub fn disk_stamp(path: &str) -> Option<DiskStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(DiskStamp { modified: meta.modified().ok()?, len: meta.len() })
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn read_file(path: &str) -> Result<Vec<u8>> {
     script_sandbox_check(path)?;

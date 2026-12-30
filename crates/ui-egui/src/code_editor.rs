@@ -698,8 +698,12 @@ pub fn code_field(ui: &mut Ui, id: egui::Id, text: &mut String, options: &FieldO
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: options.keep_escape };
-    let scrolled =
-        egui::ScrollArea::vertical().id_salt(id.with("scroll")).max_height(options.max_height.max(1.0)).auto_shrink([false, true]).show(ui, |ui| {
+    let scrolled = egui::ScrollArea::vertical()
+        .id_salt(id.with("scroll"))
+        .max_height(options.max_height.max(1.0))
+        .min_scrolled_height(0.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
             let out = TextEdit::multiline(text)
                 .id(id)
                 .font(font.clone())

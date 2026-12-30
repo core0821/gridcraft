@@ -70,6 +70,14 @@ pub fn title_bar(app: &mut SheetApp, ui: &mut Ui) {
             {
                 app.run_or_alert("file.save", json!({}));
             }
+            // Reads the file again, for changes another program saved to it.
+            let has_file = app.session.active().is_some_and(|d| d.path.is_some() || d.read_only_source.is_some());
+            let tip = "Refresh: read the file again (Ctrl+F5)";
+            let refresh = icon_button(ui, Icon::Refresh, if has_file { t.text_dim } else { t.text_disabled }, tip, vec2(26.0, ch));
+            refresh.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_file, app.ui.language.tr("Refresh from File")));
+            if refresh.clicked() && has_file {
+                app.run_or_alert("file.reload", json!({}));
+            }
             // The commands' own availability: there must be a step, and no undo group may be open on
             // the document (an action that spans several calls is still running).
             let can_undo = gridcraft_engine::cmd::can_undo(&app.session).is_ok();

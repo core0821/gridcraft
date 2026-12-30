@@ -14,7 +14,7 @@ use crate::editor::formula_refs;
 use crate::icons::{self, Icon};
 use crate::theme::{self, Tokens};
 
-/// Lines the formula bar (and the in-cell editor) grows to before it scrolls.
+/// Lines the expanded formula bar shows until its bottom edge is dragged.
 pub const MAX_LINES: usize = 5;
 /// The most lines a drag of the bar's bottom edge can give it (the window caps it at half its
 /// height first).
@@ -90,17 +90,16 @@ pub struct EditorInfo {
     pub caret: Option<Rect>,
 }
 
-/// Draws the formula bar: line-count-driven height, Name Box, cancel/enter/Fx buttons, the editable field, muted read-only spill text and the expansion chevron.
+/// Draws the formula bar: its height (one line, or the expanded one), Name Box, cancel/enter/Fx buttons, the editable field, muted read-only spill text and the expansion chevron.
 pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
     let t = Tokens::get(ui.ctx());
     let font = theme::ui_font(13.0);
     let row_h = ui.ctx().fonts_mut(|f| f.row_height(&font));
-    let last = BarLayout::get(ui.ctx());
-    // Height follows the content's line count (last frame's), 1 to MAX_LINES; expanded (the
-    // chevron), it is the height the bottom edge was dragged to. It eases only when that target
-    // changes.
+    // One line whatever the cell holds, so that selecting or editing a cell never moves the grid;
+    // longer content scrolls. Expanded (the chevron), it is the height the bottom edge was dragged
+    // to. It eases only when that target changes.
     let most = max_lines(ui.ctx().content_rect().height(), ui.available_rect_before_wrap().height(), row_h);
-    let lines = if app.ui.formula_bar_expanded { app.ui.formula_bar_lines.clamp(1, most) } else { last.lines.clamp(1, MAX_LINES) };
+    let lines = if app.ui.formula_bar_expanded { app.ui.formula_bar_lines.clamp(1, most) } else { 1 };
     let target = one_line(row_h) + (lines - 1) as f32 * row_h;
     let h = ui.ctx().animate_value_with_time(egui::Id::unique("formula_bar.height"), target, EASE_SECONDS);
     let mut layout = BarLayout { height: h, ..Default::default() };
@@ -111,6 +110,10 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
             // Top-aligned: the Name Box and buttons stay on the first line as the field grows.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                if lines == 1 {
+                    // The fade that hints at more text would cover, and grey out, the only line.
+                    ui.spacing_mut().scroll.fade.strength = 0.0;
+                }
                 layout.name_box = name_box(app, ui, &t);
                 ui.add_space(4.0);
                 let editing = app.editor.is_some();
@@ -170,24 +173,27 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
                     // Scrolling and locked selections follow the cell even when sheets are reordered.
                     let shown = app.session.active().and_then(|d| d.wb.active().map(|sheet| formula_cell_identity(d, sheet)));
                     let view = id.with(("view", shown));
-                    egui::ScrollArea::vertical().id_salt(view).max_height(inner.height()).auto_shrink([false, true]).show(&mut child, |ui| {
-                        // A finger gesture belongs to the surrounding scroll area.
-                        let touch = ui.input(|i| i.any_touches() || i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. })));
-                        let draggable = !read_only && !touch;
-                        let locked = draggable && !galley.text().is_empty() && active_locked(app);
-                        let response = if locked {
-                            show_locked_formula(ui, selection_id, view, galley.clone(), app.message.is_none() && app.dialog.is_none())
-                        } else {
-                            ui.data_mut(|d| d.remove::<(egui::Id, TextCursorState)>(selection_id));
-                            let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
-                            ui.add(egui::Label::new(galley.clone()).sense(sense).selectable(false))
-                        };
-                        if !read_only && response.clicked() {
-                            app.begin_edit(None, true);
-                        } else if draggable && !locked {
-                            edit_dragged_formula_text(app, ui.layout(), &response, &galley);
-                        }
-                    });
+                    egui::ScrollArea::vertical().id_salt(view).max_height(inner.height()).min_scrolled_height(0.0).auto_shrink([false, true]).show(
+                        &mut child,
+                        |ui| {
+                            // A finger gesture belongs to the surrounding scroll area.
+                            let touch = ui.input(|i| i.any_touches() || i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. })));
+                            let draggable = !read_only && !touch;
+                            let locked = draggable && !galley.text().is_empty() && active_locked(app);
+                            let response = if locked {
+                                show_locked_formula(ui, selection_id, view, galley.clone(), app.message.is_none() && app.dialog.is_none())
+                            } else {
+                                ui.data_mut(|d| d.remove::<(egui::Id, TextCursorState)>(selection_id));
+                                let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
+                                ui.add(egui::Label::new(galley.clone()).sense(sense).selectable(false))
+                            };
+                            if !read_only && response.clicked() {
+                                app.begin_edit(None, true);
+                            } else if draggable && !locked {
+                                edit_dragged_formula_text(app, ui.layout(), &response, &galley);
+                            }
+                        },
+                    );
                     if !read_only && ui.interact(field, id.with("click"), Sense::click()).clicked() {
                         app.begin_edit(None, true);
                     }
@@ -704,6 +710,8 @@ pub fn editor_widget(app: &mut SheetApp, ui: &mut egui::Ui, id: egui::Id, font: 
         egui::ScrollArea::vertical()
             .id_salt(id.with("scroll"))
             .max_height(max_height.max(1.0))
+            // egui keeps 64 points for a scrolling area otherwise, more than the one-line bar has.
+            .min_scrolled_height(0.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 let output = show_edit(edit, ui, id, font, width, &mut layouter);

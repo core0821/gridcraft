@@ -68,14 +68,19 @@ fn same(a: Rect, b: Rect) -> bool {
 }
 
 #[test]
-fn bar_grows_to_five_lines_then_scrolls_with_name_box_pinned() {
+fn bar_keeps_its_height_whatever_the_cell_holds() {
     let mut h = harness(blank());
     // The one-line height is 30 px unless the font's rows need more (Windows' do).
-    let rh = row_height(&h);
-    let base = one_line(rh);
+    let base = one_line(row_height(&h));
     let one = layout(&h);
-    assert!((one.height - base).abs() < 0.5, "one line is {base} px, got {}", one.height);
-    assert_eq!(one.lines, 1);
+    let grid = h.state().grid.rect.expect("the grid is painted");
+    let unmoved = |h: &Harness, when: &str| {
+        let l = layout(h);
+        assert!((l.height - base).abs() < 0.5, "{when}: height {} expected {base}", l.height);
+        assert!(same(l.name_box, one.name_box) && same(l.buttons, one.buttons), "{when}: the Name Box and buttons moved");
+        assert!(same(h.state().grid.rect.expect("the grid is painted"), grid), "{when}: the grid moved");
+    };
+    unmoved(&h, "an empty cell");
     h.state_mut().begin_edit(None, true);
     h.run_steps(2);
     type_text(&mut h, "line 1");
@@ -85,29 +90,33 @@ fn bar_grows_to_five_lines_then_scrolls_with_name_box_pinned() {
         settle(&mut h);
         let l = layout(&h);
         assert_eq!(l.lines, n, "the editor holds {n} lines");
-        let expect = base + (n.min(MAX_LINES) - 1) as f32 * rh;
-        assert!((l.height - expect).abs() < 0.5, "{n} lines: height {} expected {expect}", l.height);
-        assert!(same(l.name_box, one.name_box), "the Name Box stays on the first line ({n} lines)");
-        assert!(same(l.buttons, one.buttons), "the buttons stay on the first line ({n} lines)");
+        unmoved(&h, "typing lines");
         let caret = l.caret.expect("a caret while editing");
-        assert!(l.field.contains_rect(caret.shrink(0.5)), "the caret stays visible at {n} lines: {caret:?} in {:?}", l.field);
+        // egui draws the caret 1.5 px beyond its row at both ends.
+        assert!(l.field.contains_rect(caret.shrink(1.5)), "the caret stays visible at {n} lines: {caret:?} in {:?}", l.field);
     }
-    assert_eq!(layout(&h).visible_lines, MAX_LINES);
-    // Enter commits the multi-line text; viewing the cell keeps the bar at five lines.
     h.input_mut().events.extend(key(Key::Enter, Modifiers::NONE));
     settle(&mut h);
     let text = (1..=8).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
     let d = h.state().session.active().unwrap();
     assert_eq!(d.wb.active().unwrap().value(CellRef::parse("A1").unwrap()), Value::from(text.as_str()));
-    h.state_mut().session.execute("selection.set", json!({"cell": "A1"})).unwrap();
+    // Going back and forth between a long and an empty cell moves nothing, mid-animation included.
+    for cell in ["A1", "B1", "A1"] {
+        h.state_mut().session.execute("selection.set", json!({"cell": cell})).unwrap();
+        for _ in 0..4 {
+            h.step();
+            unmoved(&h, cell);
+        }
+    }
+    assert_eq!(layout(&h).lines, 8);
+    // Expanded, it shows five lines, again for every cell.
+    h.state_mut().ui.formula_bar_expanded = true;
     settle(&mut h);
-    let viewing = layout(&h);
-    assert_eq!(viewing.lines, 8);
-    assert!((viewing.height - (base + 4.0 * rh)).abs() < 0.5);
-    // An empty cell shrinks it back to one line.
+    let expanded = layout(&h);
+    assert_eq!(expanded.visible_lines, MAX_LINES);
     h.state_mut().session.execute("selection.set", json!({"cell": "B1"})).unwrap();
     settle(&mut h);
-    assert!((layout(&h).height - base).abs() < 0.5);
+    assert!((layout(&h).height - expanded.height).abs() < 0.5);
 }
 
 #[test]

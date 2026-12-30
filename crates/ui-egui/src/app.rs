@@ -2,7 +2,7 @@
 use super::clock::monotonic_ms;
 use super::clock::now_ms;
 use super::services::{Chrome, Services};
-use super::state::{AfterSave, NoticeKind, OpenWindow, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetView};
+use super::state::{AfterSave, NoticeKind, OpenWindow, OverwriteAnswer, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetView};
 #[cfg(not(target_arch = "wasm32"))]
 use super::updates_ui;
 use super::{
@@ -94,6 +94,7 @@ impl SheetApp {
             cut_text: None,
             accepted_losses: Default::default(),
             held_losses: Default::default(),
+            overwrite_agreed: Default::default(),
             after_save: None,
             tab_run: None,
             macros: macro_ui::MacroUi::default(),
@@ -107,6 +108,8 @@ impl SheetApp {
             parked: HashMap::new(),
             native_windows: false,
             arrange_windows: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            file_watch: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             framework_dialogs: Default::default(),
@@ -173,6 +176,8 @@ impl SheetApp {
         // Files read asynchronously (web file picker, dropped files).
         self.poll_async_opens();
         self.autosave(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::file_watch::tick(self, ctx);
         self.update_title(ctx);
         self.request_hidden_paint(ctx);
         // One window always shows a workbook, unless each workbook has a native window of its own

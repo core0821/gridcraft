@@ -76,6 +76,7 @@ pub enum Icon {
     Undo,
     Redo,
     Save,
+    Refresh,
     Home,
     More,
     Chevron,
@@ -514,6 +515,17 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, c: Color32, pal: &Palette) {
             g.rect(2.5, 2.5, 11.0, 11.0, None, Some(c));
             g.rect(5.0, 2.5, 6.0, 4.0, None, Some(c));
             g.rect(4.5, 9.0, 7.0, 4.5, None, Some(c));
+        }
+        Icon::Refresh => {
+            // Most of a circle, open at the upper right, where its arrowhead is.
+            let arc: Vec<(f32, f32)> = (0..=20)
+                .map(|i| {
+                    let a = (-15.0 + 15.0 * i as f32).to_radians();
+                    (8.0 + 5.2 * a.cos(), 8.0 + 5.2 * a.sin())
+                })
+                .collect();
+            g.line(&arc, c, 1.2);
+            g.poly(&[(13.9, 1.9), (13.9, 6.6), (9.2, 6.6)], c);
         }
         Icon::Home => {
             g.line(&[(2.0, 8.0), (8.0, 2.5), (14.0, 8.0)], c, 1.2);
@@ -955,6 +967,7 @@ pub const LIBRARY: &[(&str, Icon)] = &[
     ("settings", Icon::Settings),
     ("home", Icon::Home),
     ("save", Icon::Save),
+    ("refresh", Icon::Refresh),
     ("theme", Icon::Theme),
     ("shapes", Icon::Shapes),
     ("text", Icon::TextBox),

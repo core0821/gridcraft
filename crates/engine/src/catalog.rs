@@ -7,6 +7,7 @@ pub const CATALOG: &[(&str, &str, &str, &str)] = &[
     // File
     ("file.new", "File", "File", "New"),
     ("file.open", "File", "File", "Open"),
+    ("file.reload", "File", "File", "Refresh"),
     ("file.save", "File", "File", "Save"),
     ("file.saveAs", "File", "File", "Save As"),
     ("file.close", "File", "File", "Close"),

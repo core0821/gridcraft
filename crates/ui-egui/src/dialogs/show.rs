@@ -214,7 +214,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         "solver" => 460.0,
         "assignAction" => 440.0,
         "zoom" => 220.0,
-        "saveChanges" => 360.0,
+        "saveChanges" | "refreshFile" | "overwriteFile" => 360.0,
         "pasteSpecial" => 480.0,
         _ => 380.0,
     };
@@ -232,7 +232,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         "insertPicture" => window.default_height(240.0),
         "advancedFilter" => window.default_height(0.0),
         // Draws its own caption, left-aligned like a system message box's.
-        "saveChanges" => window.title_bar(false),
+        "saveChanges" | "refreshFile" | "overwriteFile" => window.title_bar(false),
         _ => window,
     };
     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);
@@ -402,6 +402,8 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                     }
                 }
                 "saveChanges" => super::save_changes::save_changes(app, ui, &mut d, &mut open),
+                "refreshFile" => super::save_changes::refresh_file(app, ui, &mut d, &mut open),
+                "overwriteFile" => super::save_changes::overwrite_file(app, ui, &mut d, &mut open),
                 "saveLoss" => {
                     let lang = app.ui.language;
                     let pending = d.pending_save();

@@ -1,22 +1,65 @@
-//! The question asked when a workbook with unsaved changes closes: a message box with the app's
-//! name as its caption, a warning sign beside the question, and Save as the default button.
+//! The questions asked about unsaved changes, when a workbook closes and when it is refreshed from
+//! its file: a message box with the app's name as its caption, a warning sign beside the question,
+//! and a default button.
 
 use super::{Dialog, Json, SheetApp, vec2};
-use crate::SaveAnswer;
 use crate::theme::{self, Tokens};
+use crate::{OverwriteAnswer, SaveAnswer};
 use egui::{Key, Modifiers};
 
 /// The letter that presses a button, as a key and as shown on it.
 type AccessKey = (Key, char);
 
-/// The buttons in order, each with its access key.
-const BUTTONS: [(&str, Option<AccessKey>, SaveAnswer); 3] = [
+/// A button: its label, access key and answer.
+type Choice<T> = (&'static str, Option<AccessKey>, T);
+
+/// The close question's buttons; the first is the default.
+const SAVE: [Choice<SaveAnswer>; 3] = [
     ("Save", Some((Key::S, 'S')), SaveAnswer::Save),
     ("Don't Save", Some((Key::N, 'N')), SaveAnswer::DontSave),
     ("Cancel", None, SaveAnswer::Cancel),
 ];
 
 pub(super) fn save_changes(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
+    let answer = message_box(app, ui, d, "Do you want to save the changes you made to {title}?", &SAVE, SaveAnswer::Cancel);
+    let quitting = d.values.get("quit").and_then(Json::as_bool) == Some(true);
+    if let Some(answer) = answer
+        && app.answer_save_changes(answer, quitting, ui.ctx())
+    {
+        *open = false;
+    }
+}
+
+/// Asked before a refresh throws unsaved changes away. Keeping them is the default.
+pub(super) fn refresh_file(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
+    const REFRESH: [Choice<bool>; 2] = [("Cancel", None, false), ("Refresh", Some((Key::R, 'R')), true)];
+    let question = "{title} has unsaved changes. Refreshing discards them and shows what the file holds now. Do you want to refresh?";
+    let Some(refresh) = message_box(app, ui, d, question, &REFRESH, false) else { return };
+    *open = false;
+    if refresh {
+        app.run_or_alert("file.reload", serde_json::json!({"force": true}));
+    }
+}
+
+/// Asked before a save replaces what another program saved to the workbook's file since it was
+/// read. Saving elsewhere, which loses nothing, is the default.
+pub(super) fn overwrite_file(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, open: &mut bool) {
+    const OVERWRITE: [Choice<OverwriteAnswer>; 3] = [
+        ("Save As", Some((Key::A, 'A')), OverwriteAnswer::SaveAs),
+        ("Overwrite", Some((Key::O, 'O')), OverwriteAnswer::Overwrite),
+        ("Cancel", None, OverwriteAnswer::Cancel),
+    ];
+    let question = "Another program changed {title} after you opened it. Saving here replaces those changes. Do you want to overwrite the file?";
+    let Some(answer) = message_box(app, ui, d, question, &OVERWRITE, OverwriteAnswer::Cancel) else { return };
+    *open = false;
+    if let Some(pending) = d.pending_save() {
+        app.answer_overwrite(answer, pending, ui.ctx());
+    }
+}
+
+/// Shows `question` about the workbook in `d` with `choices`, the first of them the default, and
+/// returns the answer once there is one; the caption's ✕ answers `dismissed`.
+fn message_box<T: Copy>(app: &SheetApp, ui: &mut egui::Ui, d: &mut Dialog, question: &str, choices: &[Choice<T>], dismissed: T) -> Option<T> {
     let t = Tokens::get(ui.ctx());
     let lang = app.ui.language;
     let mut answer = None;
@@ -26,7 +69,7 @@ pub(super) fn save_changes(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
             let close = crate::widgets::icon_button(ui, crate::icons::Icon::Close, t.text, "Close", vec2(24.0, 20.0));
             close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, lang.tr("Close")));
             if close.clicked() {
-                answer = Some(SaveAnswer::Cancel);
+                answer = Some(dismissed);
             }
         });
     });
@@ -36,14 +79,14 @@ pub(super) fn save_changes(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
         warning_sign(ui, &t);
         ui.add_space(8.0);
         let title = d.values.get("title").and_then(Json::as_str).unwrap_or("this workbook");
-        let question = lang.tr_fill("Do you want to save the changes you made to {title}?", &[("title", title)]);
+        let question = lang.tr_fill(question, &[("title", title)]);
         ui.add(egui::Label::new(egui::RichText::new(question).font(theme::ui_font(13.5)).color(t.text)).wrap());
     });
     ui.add_space(14.0);
 
     // Letters answer as in a system message box, alone or with Alt. The key's text goes too, so it
     // is not typed into the grid once the box has closed.
-    for (_, key, reply) in BUTTONS {
+    for &(_, key, reply) in choices {
         let Some((key, _)) = key else { continue };
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, key) || i.consume_key(Modifiers::ALT, key)) {
             ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
@@ -53,11 +96,12 @@ pub(super) fn save_changes(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
     ui.horizontal(|ui| {
         let size = vec2(100.0, 28.0);
         let gap = ui.spacing().item_spacing.x;
-        ui.add_space(((ui.available_width() - 3.0 * size.x - 2.0 * gap) / 2.0).max(0.0));
+        let count = choices.len() as f32;
+        ui.add_space(((ui.available_width() - count * size.x - (count - 1.0) * gap) / 2.0).max(0.0));
         let mut responses = Vec::new();
-        for (label, key, reply) in BUTTONS {
+        for (i, &(label, key, reply)) in choices.iter().enumerate() {
             let mut button = egui::Button::new(mnemonic(lang.tr(label), key.map(|(_, c)| c), &t)).min_size(size);
-            if reply == SaveAnswer::Save {
+            if i == 0 {
                 button = button.stroke(egui::Stroke::new(1.5, t.accent));
             }
             let response = ui.add(button);
@@ -66,32 +110,26 @@ pub(super) fn save_changes(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog
             }
             responses.push(response);
         }
-        // Save has the keyboard first. Asked for until it lands: a window's first pass is an
+        // The default has the keyboard first. Asked for until it lands: a window's first pass is an
         // invisible sizing one.
         if d.focus_first_field
-            && let Some(save) = responses.first()
+            && let Some(first) = responses.first()
         {
-            if save.has_focus() {
+            if first.has_focus() {
                 d.focus_first_field = false;
             } else {
-                save.request_focus();
+                first.request_focus();
             }
         }
         // Enter presses the button that has the keyboard (egui's click), else the default one. It is
         // used up either way, so it can't also answer what the reply opens.
         let on_button = responses.iter().any(egui::Response::has_focus);
         if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) && !on_button {
-            answer = Some(SaveAnswer::Save);
+            answer = choices.first().map(|&(_, _, reply)| reply);
         }
     });
     ui.add_space(4.0);
-
-    let quitting = d.values.get("quit").and_then(Json::as_bool) == Some(true);
-    if let Some(answer) = answer
-        && app.answer_save_changes(answer, quitting, ui.ctx())
-    {
-        *open = false;
-    }
+    answer
 }
 
 /// `label` with its access key underlined: the letter in the label, or added after it (`저장(S)`)

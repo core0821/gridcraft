@@ -1,7 +1,8 @@
 use craft_ui::shell::embed::CloseDecision;
 use gridcraft_engine::cmd::file::{SaveLosses, save_losses, xlsx_save_losses};
+use gridcraft_engine::io::{DiskStamp, disk_stamp};
 
-use super::{AfterSave, Json, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetApp, json};
+use super::{AfterSave, Json, OverwriteAnswer, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetApp, json};
 
 impl SheetApp {
     /// The root window was asked to close (the close button, Alt+F4, the OS quitting the app): whether it closes
@@ -111,6 +112,60 @@ impl SheetApp {
         {
             self.close_if_saved(after.quit, ctx);
         }
+    }
+
+    /// The active workbook's file as another program left it, when that differs from what the
+    /// workbook last read or wrote and the user hasn't agreed to overwrite it.
+    pub(crate) fn changed_elsewhere(&self) -> Option<DiskStamp> {
+        let d = self.session.active()?;
+        let known = d.disk?;
+        let now = disk_stamp(d.path.as_deref()?)?;
+        (now != known && self.overwrite_agreed.get(&d.uid) != Some(&now)).then_some(now)
+    }
+
+    /// Holds back a save into the workbook's own file when another program changed that file since,
+    /// and asks. Returns whether it was held: the answer runs it ([`Self::answer_overwrite`]).
+    pub(super) fn hold_overwrite(&mut self, id: &str, params: &Json) -> bool {
+        let Some(d) = self.session.active() else { return false };
+        let doc = d.uid;
+        // Without a path Save writes the workbook's own file, and Save As asks for one.
+        let own = match params.get("path").and_then(Json::as_str) {
+            Some(path) => d.path.as_deref() == Some(path),
+            None => id == "file.save",
+        };
+        if !own || self.changed_elsewhere().is_none() {
+            return false;
+        }
+        let request = SaveRequest::Command { id: id.into(), params: params.clone() };
+        let destination = self.save_destination(&request);
+        let title = d.display_title();
+        let after = self.after_save.take().unwrap_or_default();
+        let pending = PendingSave { doc, request, destination, losses: SaveLosses::default(), after };
+        if let Err(e) = self.commit_text_box_edit() {
+            self.message = Some(("Text Box".into(), super::clean_error(&e)));
+        } else {
+            self.replace_dialog(|_| Some(crate::dialogs::Dialog::overwrite(pending, title)));
+        }
+        true
+    }
+
+    /// Answers the question [`Self::hold_overwrite`] asked.
+    pub(crate) fn answer_overwrite(&mut self, answer: OverwriteAnswer, pending: PendingSave, ctx: &egui::Context) {
+        if answer == OverwriteAnswer::Cancel {
+            return;
+        }
+        if self.session.active().map(|d| d.uid) != Some(pending.doc) {
+            self.message = Some(("GridCraft".into(), "The workbook this question was about is no longer in front, so nothing was saved.".into()));
+            return;
+        }
+        if answer == OverwriteAnswer::SaveAs {
+            return self.save_then(SaveRequest::Command { id: "file.saveAs".into(), params: json!({}) }, pending.after, ctx);
+        }
+        // Agreed to for the file as it is now; another change to it asks again.
+        if let Some(now) = self.changed_elsewhere() {
+            self.overwrite_agreed.insert(pending.doc, now);
+        }
+        self.save_then(pending.request, pending.after, ctx);
     }
 
     /// Holds back a save that would lose something the user hasn't agreed to losing, and asks.

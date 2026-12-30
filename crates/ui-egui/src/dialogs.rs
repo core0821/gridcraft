@@ -340,6 +340,12 @@ impl Dialog {
         Dialog { save: Some(pending), ..Dialog::custom("saveLoss", "Save Workbook", json!({})) }
     }
 
+    /// The question a save asks first when another program changed the workbook's file.
+    pub(crate) fn overwrite(pending: crate::state::PendingSave, title: String) -> Dialog {
+        let d = Dialog::custom("overwriteFile", "Save Workbook", json!({"title": title}));
+        Dialog { save: Some(pending), focus_first_field: true, ..d }
+    }
+
     pub(crate) fn validate_page_setup_target(&self, app: &SheetApp) -> Result<(), String> {
         if self.name == "pageSetup" && (self.page_setup_target.is_none() || self.page_setup_target != app.sheet_key()) {
             return Err("Return to the original worksheet to apply page setup, or cancel and reopen Page Setup.".into());
@@ -1231,6 +1237,11 @@ impl Dialog {
             "saveCopy" => Dialog::custom("saveCopy", "Save a Copy", json!({"format": p("format")})),
             "saveChanges" => {
                 let mut d = Dialog::custom("saveChanges", "Save Changes?", json!({"title": p("title"), "quit": p("quit")}));
+                d.focus_first_field = true;
+                d
+            }
+            "refreshFile" => {
+                let mut d = Dialog::custom("refreshFile", "Refresh from File", json!({"title": p("title")}));
                 d.focus_first_field = true;
                 d
             }

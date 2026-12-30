@@ -246,6 +246,10 @@ pub struct DocState {
     /// The Distinct Count PivotTable value fields (sheet, pivot, value) an .xlsx save has already
     /// told the user about (#3336), so only a field not yet disclosed raises the notice again.
     pub distinct_disclosed: Vec<(usize, usize, usize)>,
+    /// The file as this workbook last read or wrote it, to notice another program's changes.
+    pub disk: Option<io::DiskStamp>,
+    /// Opened with `csvAsText`: File › Refresh reads the file the same way.
+    pub csv_as_text: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -418,6 +422,8 @@ impl DocState {
             edits: None,
             go_to_recent: vec![],
             distinct_disclosed: vec![],
+            disk: None,
+            csv_as_text: false,
         }
     }
     /// Report whether the current workbook differs from the last saved snapshot.
@@ -904,6 +910,19 @@ impl Session {
         let w = self.push_window(uid);
         self.activate_window(w);
         self.docs.len() - 1
+    }
+    /// Puts `doc` in the place of the open workbook with its [`DocState::uid`], keeping that
+    /// workbook's windows. `reseat` moves a window's per-sheet selections to the new sheet order.
+    /// A pending cut goes: its source is no longer what was cut.
+    pub(crate) fn replace_document(&mut self, mut doc: DocState, reseat: &dyn Fn(&[Selection]) -> Vec<Selection>) {
+        let uid = doc.uid;
+        doc.apply_region(self.region());
+        let Some(slot) = self.docs.iter_mut().find(|d| d.uid == uid) else { return };
+        *slot = doc;
+        self.reseat_views(uid, reseat);
+        if self.clipboard.as_ref().is_some_and(|c| c.cut && c.doc_uid == uid) {
+            self.clipboard = None;
+        }
     }
     /// Closes a workbook and its windows; the most recently active remaining window comes forward.
     pub fn close_document(&mut self, i: usize) {

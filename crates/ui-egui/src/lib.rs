@@ -36,6 +36,8 @@ pub mod dnd;
 pub mod doc_windows;
 pub mod editor;
 pub mod equation;
+#[cfg(not(target_arch = "wasm32"))]
+mod file_watch;
 mod floating_pictures;
 pub mod fonts;
 pub mod form_controls;
@@ -92,7 +94,7 @@ mod state;
 
 pub use clock::{monotonic_ms, now_ms};
 pub use services::{Chrome, Inbox, Services};
-pub use state::{NoticeKind, OpenWindow, SaveAnswer, SaveLossAnswer, SheetView};
+pub use state::{NoticeKind, OpenWindow, OverwriteAnswer, SaveAnswer, SaveLossAnswer, SheetView};
 pub mod desktop_theme;
 
 fn parse_resize_direction(value: &str) -> Option<egui::ResizeDirection> {
@@ -378,6 +380,9 @@ pub struct SheetApp {
     accepted_losses: std::collections::HashMap<u64, gridcraft_engine::cmd::file::SaveLosses>,
     /// The losses AutoSave last held back for, per document uid, so it says so once.
     held_losses: std::collections::HashMap<u64, gridcraft_engine::cmd::file::SaveLosses>,
+    /// For each workbook, the state of its file the user agreed to overwrite although another
+    /// program made it.
+    overwrite_agreed: std::collections::HashMap<u64, gridcraft_engine::io::DiskStamp>,
     /// What follows the save being run, until a question holds that save back and takes it along.
     after_save: Option<state::AfterSave>,
     /// A run of Tabs: (doc uid, sheet, column it started in, cell the last Tab landed on).
@@ -411,6 +416,8 @@ pub struct SheetApp {
     /// View › Arrange All's layout and windows, waiting for the native windows to move.
     pub arrange_windows: Option<(String, Vec<u64>)>,
     /// The update check, the startup prompt and a running self-update (desktop only).
+    #[cfg(not(target_arch = "wasm32"))]
+    file_watch: file_watch::FileWatch,
     #[cfg(not(target_arch = "wasm32"))]
     updates_rt: updates_ui::Runtime,
     /// The framework dialogs GridCraft keeps as values (the update dialogs), run once per frame

@@ -119,6 +119,13 @@ impl Session {
         self.windows.iter().find(|w| w.id == id)
     }
 
+    /// Moves the per-sheet selections of a workbook's other windows to a new sheet order.
+    pub(crate) fn reseat_views(&mut self, doc: u64, reseat: &dyn Fn(&[Selection]) -> Vec<Selection>) {
+        for view in self.windows.iter_mut().filter(|w| w.doc_uid == doc).filter_map(|w| w.view.as_mut()) {
+            view.sheet_selections = reseat(&view.sheet_selections);
+        }
+    }
+
     /// A workbook's windows in opening order.
     fn windows_of(&self, doc: u64) -> impl Iterator<Item = &WindowState> {
         self.windows.iter().filter(move |w| w.doc_uid == doc)

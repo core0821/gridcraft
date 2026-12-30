@@ -66,6 +66,10 @@ impl SheetApp {
         {
             return r;
         }
+        // Its unsaved steps and debug run belong to the workbook a refresh replaces.
+        if id == "file.reload" && self.dialog.as_ref().is_some_and(|d| d.name == "macroEditor") {
+            return Err("Close the macro step editor before refreshing the file.".into());
+        }
         let before = self.session.active_window();
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
         let mut params = params;
@@ -114,6 +118,16 @@ impl SheetApp {
             && let Some(chart) = r.get("chart").and_then(Json::as_u64).and_then(|id| u32::try_from(id).ok())
         {
             self.selected_object = Some(gridcraft_engine::model::ObjRef::new(gridcraft_engine::model::ObjKind::Chart, chart));
+        }
+        if id == "file.reload"
+            && let Ok(r) = &r
+        {
+            self.after_reload(r);
+        }
+        // The workbook and its file agree again.
+        #[cfg(not(target_arch = "wasm32"))]
+        if id == "file.save" && r.is_ok() && self.session.active().is_some_and(|d| !d.is_dirty()) {
+            crate::file_watch::settle(self);
         }
         if id == "file.exportPdf"
             && let Ok(r) = &r
@@ -197,6 +211,9 @@ impl SheetApp {
         }
         // A menu-style save that would lose something asks first; programmatic callers of `run`
         // get `warnings` in the result instead.
+        if matches!(id, "file.save" | "file.saveAs") && self.hold_overwrite(id, &params) {
+            return;
+        }
         if matches!(id, "file.save" | "file.saveAs") && self.hold_save(SaveRequest::Command { id: id.into(), params: params.clone() }) {
             return;
         }
@@ -563,6 +580,9 @@ impl SheetApp {
             }
             // The notice AutoSave holds back with: Save asks what the notice says.
             "saveLoss" => self.run_or_alert("file.save", json!({})),
+            // The button of the notice about a file another program changed.
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::file_watch::REFRESH => self.run_or_alert("file.reload", json!({})),
             // File › Options (`file.options`) and the File tab itself open the Backstage view.
             "options" => self.open_backstage(backstage::Page::Options),
             "backstage" => {
