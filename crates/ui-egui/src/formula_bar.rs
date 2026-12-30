@@ -54,6 +54,8 @@ pub struct BarLayout {
     pub caret: Option<Rect>,
     /// The bottom edge that resizes the bar.
     pub handle: Rect,
+    /// The field while editing in the bar, which can reach over the grid.
+    pub entry: Rect,
 }
 
 impl Default for BarLayout {
@@ -67,6 +69,7 @@ impl Default for BarLayout {
             visible_lines: 1,
             caret: None,
             handle: Rect::NOTHING,
+            entry: Rect::NOTHING,
         }
     }
 }
@@ -82,6 +85,9 @@ impl BarLayout {
         ctx.data(|d| d.get_temp(Self::id())).unwrap_or_default()
     }
 }
+
+/// Between the field's border and its text.
+const FIELD_MARGIN: egui::Vec2 = vec2(6.0, 3.0);
 
 /// What the editor widget laid out: its line count and caret.
 #[derive(Clone, Copy, Debug, Default)]
@@ -143,7 +149,7 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
                 let field = Rect::from_min_size(ui.cursor().min, vec2(avail, ui.available_height()));
                 ui.painter().rect_filled(field, 4.0, t.input_bg);
                 ui.painter().rect_stroke(field, 4.0, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
-                let inner = field.shrink2(vec2(6.0, 3.0));
+                let inner = field.shrink2(FIELD_MARGIN);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
                 let id = egui::Id::unique("gridcraft.formula_bar");
                 let selection_id = id.with(("locked_selection", ui.ctx().viewport_id()));
@@ -151,7 +157,13 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
                 let read_only = active_spill_anchor(app).is_some();
                 let info = if app.editor.is_some() {
                     child.data_mut(|d| d.remove::<(egui::Id, TextCursorState)>(selection_id));
-                    editor_widget(app, &mut child, id, font.clone(), true, inner.width(), inner.height())
+                    match entry_rect(app, ui, field, &font) {
+                        Some(entry) => {
+                            layout.entry = entry;
+                            open_entry(app, ui, id, entry, &font, &t)
+                        }
+                        None => editor_widget(app, &mut child, id, font.clone(), true, inner.width(), inner.height()),
+                    }
                 } else {
                     // Show the active cell's content (a Python cell's code in the code editor's
                     // colours); clicking starts editing in the bar.
@@ -212,6 +224,45 @@ pub fn show(app: &mut SheetApp, ui: &mut egui::Ui) {
         });
     layout.handle = resize_handle(app, ui, panel.response.rect, row_h, most);
     ui.ctx().data_mut(|d| d.insert_temp(BarLayout::id(), layout));
+}
+
+/// Where the entry shows while it is edited in the bar: the bar's `field`, made tall enough for
+/// all of it, up to half the window. It covers the grid instead of moving it. `None` when the
+/// edit is in the cell, or a dialog or message box is open, which it would cover.
+fn entry_rect(app: &SheetApp, ui: &egui::Ui, field: Rect, font: &FontId) -> Option<Rect> {
+    let ed = app.editor.as_ref().filter(|ed| ed.from_formula_bar)?;
+    if app.dialog.is_some() || app.message.is_some() {
+        return None;
+    }
+    let font = if ed.python { code_editor::font() } else { font.clone() };
+    let text = ui.painter().layout(ed.text.clone(), font, egui::Color32::PLACEHOLDER, field.shrink2(FIELD_MARGIN).width());
+    let window = ui.ctx().content_rect();
+    let most = (window.height() * 0.5).min(window.bottom() - field.top()).max(field.height());
+    // The caret needs a point above the first row and below the last.
+    let height = (text.size().y + 2.0 * FIELD_MARGIN.y + 2.0).clamp(field.height(), most);
+    Some(Rect::from_min_size(field.min, vec2(field.width(), height)))
+}
+
+/// Draws the editor in `rect` over the grid (see [`entry_rect`]). Menus and the function list open
+/// above it. It is a layer of its own from the first line on, so the text field stays the same
+/// one while the entry grows, also in the middle of an input method's composition.
+fn open_entry(app: &mut SheetApp, ui: &egui::Ui, id: egui::Id, rect: Rect, font: &FontId, t: &Tokens) -> EditorInfo {
+    let area = egui::Area::new(id.with("entry")).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false);
+    area.show(ui.ctx(), |ui| {
+        // A click beside the text is not a click on the cell below it.
+        ui.allocate_rect(rect, Sense::click_and_drag());
+        let shadow = egui::epaint::Shadow { offset: [0, 3], blur: 10, spread: 0, color: t.shadow };
+        ui.painter().add(shadow.as_shape(rect, 4.0));
+        ui.painter().rect_filled(rect, 4.0, t.input_bg);
+        ui.painter().rect_stroke(rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        // The room kept around the caret when scrolling to it fits below the last row, so that a
+        // short entry never scrolls: its text stays where the bar showed it.
+        let inner = Rect::from_min_max(rect.min + FIELD_MARGIN, rect.max - vec2(FIELD_MARGIN.x, 1.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        child.spacing_mut().item_spacing.y = 0.0;
+        editor_widget(app, &mut child, id, font.clone(), true, inner.width(), inner.height())
+    })
+    .inner
 }
 
 /// The most lines the bar takes in a window `window_h` tall with `room` left under the ribbon:
