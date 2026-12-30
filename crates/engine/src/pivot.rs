@@ -330,6 +330,8 @@ pub fn refresh(wb: &mut Workbook, sheet: usize, idx: usize, replace: bool) -> Re
     // Styles first (the style table is workbook-wide).
     let lk = look(&pt.style);
     let header_last = out.row_kinds.iter().rposition(|k| *k == RowKind::Header);
+    // The report is set in the workbook's Normal font.
+    let normal = wb.styles.get(StyleId::DEFAULT).font.clone();
     let mut cache: HashMap<Style, StyleId> = HashMap::new();
     let mut cells: Vec<(CellRef, Cell)> = Vec::new();
     for (ri, row) in out.grid.iter().enumerate() {
@@ -349,7 +351,9 @@ pub fn refresh(wb: &mut Workbook, sheet: usize, idx: usize, replace: bool) -> Re
                 RowKind::Filter => ci == 0,
                 _ => false,
             };
-            let st = cell_style(&lk, rk, oc, flag);
+            let mut st = cell_style(&lk, rk, oc, flag);
+            st.font.name.clone_from(&normal.name);
+            st.font.size = normal.size;
             let id = match cache.get(&st) {
                 Some(id) => *id,
                 None => {

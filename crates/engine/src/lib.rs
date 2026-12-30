@@ -487,6 +487,10 @@ impl DocState {
     }
 }
 
+/// The font new blank workbooks start with. Only a name, as [`model::DEFAULT_FONT`] is, which files
+/// that name no font keep falling back to.
+pub const NEW_WORKBOOK_FONT: &str = "Pretendard";
+
 /// Engine-side preferences.
 #[derive(Clone, Debug, Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -495,6 +499,9 @@ pub struct Prefs {
     pub enter_direction: String,
     pub autocomplete: bool,
     pub user_name: String,
+    /// The Normal font of a new blank workbook, and its theme's fonts. Stored as `newWorkbookFont`:
+    /// earlier builds saved `defaultFont: "Calibri"` for everyone without ever applying it.
+    #[serde(rename = "newWorkbookFont")]
     pub default_font: String,
     pub default_font_size: f32,
     #[serde(deserialize_with = "deserialize_default_col_width")]
@@ -570,7 +577,7 @@ impl Default for Prefs {
             enter_direction: "down".into(),
             autocomplete: true,
             user_name: "GridCraft User".into(),
-            default_font: gridcraft_model::DEFAULT_FONT.into(),
+            default_font: NEW_WORKBOOK_FONT.into(),
             default_font_size: gridcraft_model::DEFAULT_FONT_SIZE,
             default_column_width: gridcraft_model::DEFAULT_COL_WIDTH,
             default_zoom: 100,
@@ -588,6 +595,14 @@ impl Default for Prefs {
 }
 
 impl Prefs {
+    /// The Normal font of a new blank workbook. A blank name or a size Excel doesn't have, from
+    /// hand-edited preferences, falls back to the default.
+    pub fn new_workbook_font(&self) -> model::Font {
+        let name = Some(self.default_font.trim()).filter(|n| !n.is_empty()).unwrap_or(NEW_WORKBOOK_FONT);
+        let size = Some(self.default_font_size).filter(|s| (1.0..=409.0).contains(s)).unwrap_or(gridcraft_model::DEFAULT_FONT_SIZE);
+        model::Font { name: name.into(), size, ..Default::default() }
+    }
+
     /// The width applied when a blank workbook is created, in 96-dpi pixels.
     /// Invalid values from hand-edited preferences fall back to the default.
     pub fn new_workbook_column_width(&self) -> f32 {
@@ -915,6 +930,10 @@ impl Session {
         let mut wb = Workbook::new();
         wb.region = self.region();
         wb.props.author = self.prefs.user_name.clone();
+        let normal = self.prefs.new_workbook_font();
+        wb.theme.major_font = normal.name.clone();
+        wb.theme.minor_font = normal.name.clone();
+        wb.styles = gridcraft_model::StyleTable::with_default(gridcraft_model::Style { font: normal, ..Default::default() });
         // A new workbook uses the application preference; existing workbooks
         // retain the widths stored in their own sheets.
         let width = self.prefs.new_workbook_column_width();

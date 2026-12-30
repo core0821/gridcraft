@@ -214,6 +214,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
         "solver" => 460.0,
         "assignAction" => 440.0,
         "zoom" => 220.0,
+        "saveChanges" => 360.0,
         "pasteSpecial" => 480.0,
         _ => 380.0,
     };
@@ -230,6 +231,8 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
     let window = match d.name.as_str() {
         "insertPicture" => window.default_height(240.0),
         "advancedFilter" => window.default_height(0.0),
+        // Draws its own caption, left-aligned like a system message box's.
+        "saveChanges" => window.title_bar(false),
         _ => window,
     };
     let window = super::sort_dialog::window(window, &d.name, ctx, app.ui.language);
@@ -398,20 +401,7 @@ pub fn show(app: &mut SheetApp, ctx: &egui::Context) {
                         }
                     }
                 }
-                "saveChanges" => {
-                    ui.label(format!("Do you want to save the changes you made to {}?", d.values.get("title").and_then(Json::as_str).unwrap_or("this workbook")));
-                    let lang = app.ui.language;
-                    let quitting = d.values.get("quit").and_then(Json::as_bool) == Some(true);
-                    ui.horizontal(|ui| {
-                        for (label, answer) in
-                            [("Don't Save", crate::SaveAnswer::DontSave), ("Cancel", crate::SaveAnswer::Cancel), ("Save", crate::SaveAnswer::Save)]
-                        {
-                            if ui.button(lang.tr(label)).clicked() && app.answer_save_changes(answer, quitting, ui.ctx()) {
-                                open = false;
-                            }
-                        }
-                    });
-                }
+                "saveChanges" => super::save_changes::save_changes(app, ui, &mut d, &mut open),
                 "saveLoss" => {
                     let lang = app.ui.language;
                     let pending = d.pending_save();

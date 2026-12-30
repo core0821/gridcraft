@@ -1450,3 +1450,54 @@ fn get_data_keeps_the_import_options_when_the_picker_supplies_the_file() {
     assert_eq!(sheet.value(CellRef::new(1, 1)), Value::Number(36.0), "the delimiter option survives the picker");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The save question answers to the keyboard as a system message box does: its letters, Tab to
+/// another button, and Escape. An answering key never reaches the workbook behind it.
+#[test]
+fn the_save_question_is_answered_from_the_keyboard() {
+    use egui::{Key, Modifiers};
+    let ask = || {
+        let mut h = harness(Services::default());
+        h.state_mut().run("file.new", serde_json::json!({})).unwrap();
+        h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "42"})).unwrap();
+        h.state_mut().run_or_alert("file.close", serde_json::json!({}));
+        h.run_steps(4);
+        assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("saveChanges"));
+        assert!(h.get_by_role_and_label(egui::accesskit::Role::Button, "Save").accesskit_node().is_focused(), "Save is the default");
+        h
+    };
+    let press = |h: &mut egui_kittest::Harness<'static, SheetApp>, key: Key| {
+        h.key_press_modifiers(Modifiers::NONE, key);
+        if key == Key::N {
+            h.input_mut().events.push(egui::Event::Text("n".into()));
+        }
+        h.run_steps(3);
+    };
+
+    let mut h = ask();
+    press(&mut h, Key::N);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.documents().len(), 1, "N closes without saving");
+    assert!(h.state().editor.is_none(), "and types nothing into the next workbook");
+
+    let mut h = ask();
+    press(&mut h, Key::Tab);
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().session.documents().len(), 1, "Enter presses the focused Don't Save");
+
+    let mut h = ask();
+    press(&mut h, Key::Escape);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.documents().len(), 2, "Escape keeps the workbook");
+
+    let mut h = ask();
+    let path = std::env::temp_dir().join(format!("gridcraft-save-question-{}.xlsx", std::process::id()));
+    let name = path.to_string_lossy().into_owned();
+    h.state_mut().run("file.save", serde_json::json!({"path": &name})).unwrap();
+    h.state_mut().run("cell.set", serde_json::json!({"cell": "A1", "input": "43"})).unwrap();
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().session.documents().len(), 1, "Enter saves and closes");
+    let (wb, _) = gridcraft_engine::io::open_bytes("saved.xlsx", &std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(wb.active().unwrap().value(CellRef::new(0, 0)), Value::Number(43.0));
+    let _ = std::fs::remove_file(&path);
+}
