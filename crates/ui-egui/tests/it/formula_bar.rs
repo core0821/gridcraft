@@ -93,7 +93,8 @@ fn bar_keeps_its_height_whatever_the_cell_holds() {
         unmoved(&h, "typing lines");
         let caret = l.caret.expect("a caret while editing");
         // egui draws the caret 1.5 px beyond its row at both ends.
-        assert!(l.field.contains_rect(caret.shrink(1.5)), "the caret stays visible at {n} lines: {caret:?} in {:?}", l.field);
+        assert!(l.entry.contains_rect(caret.shrink(1.5)), "the caret stays visible at {n} lines: {caret:?} in {:?}", l.entry);
+        assert!(l.entry.height() >= n as f32 * row_height(&h), "all {n} lines show");
     }
     h.input_mut().events.extend(key(Key::Enter, Modifiers::NONE));
     settle(&mut h);

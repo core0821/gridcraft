@@ -53,6 +53,7 @@ mod form_controls;
 mod format_chart_type;
 mod format_painter;
 mod formula_bar;
+mod formula_bar_entry;
 mod formula_bar_expand;
 mod formula_locale;
 mod formula_point_headers;

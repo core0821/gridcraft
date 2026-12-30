@@ -98,8 +98,9 @@ drawing its own:
   [#2621](https://github.com/storytold/gridcraft/issues/2621).
 - **Code editor marks**: `code_editor_marked` underlines a byte range in the error colour (the
   equation editor marks the position of a LaTeX error with it).
-- **Formula bar**: one line high unless the user expands or drags it, whatever the cell holds; longer
-  content scrolls. One line is Excel's 30 px unless the font's rows need more (`formula_bar::one_line`;
+- **Formula bar**: one line high unless the user expands or drags it, whatever the cell holds.
+  Editing in it draws the field over the grid (`formula_bar::open_entry`), tall enough for the
+  whole entry, up to half the window. One line is Excel's 30 px unless the font's rows need more (`formula_bar::one_line`;
   the Windows UI font's row is 17.28 px), so every counted line fits whatever the font;
   `formula_bar::BarLayout` records where its parts went each frame, for tests.
 
