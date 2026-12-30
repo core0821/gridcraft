@@ -374,6 +374,37 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Open" => "열기",
         "Info" => "정보",
         "Save" => "저장",
+        "Don't Save" => "저장 안 함",
+        "Cancel" => "취소",
+        "Save Changes?" => "변경 내용을 저장하시겠습니까?",
+        "Do you want to save the changes you made to {title}?" => "'{title}'의 변경 내용을 저장하시겠습니까?",
+        "Refresh" => "새로 고침",
+        "Overwrite" => "덮어쓰기",
+        "Another program changed {title} after you opened it. Saving here replaces those changes. Do you want to overwrite the file?" => {
+            "'{title}'을(를) 연 뒤에 다른 프로그램에서 이 파일을 변경했습니다. 저장하면 그 변경 내용이 사라집니다. 덮어쓰시겠습니까?"
+        }
+        "This file was changed by another program. Refresh to see the changes. AutoSave waits until you refresh or save." => {
+            "다른 프로그램에서 이 파일을 변경했습니다. 새로 고치면 변경된 내용을 볼 수 있습니다. 새로 고치거나 직접 저장할 때까지 자동 저장은 멈춥니다."
+        }
+        "The file is empty. Another program may still be saving it. Try again in a moment." => {
+            "파일이 비어 있습니다. 다른 프로그램이 아직 저장하는 중일 수 있습니다. 잠시 후 다시 시도하세요."
+        }
+        "The file is now protected with a password. Close the workbook and open it again." => {
+            "이제 파일에 암호가 걸려 있습니다. 통합 문서를 닫고 다시 여세요."
+        }
+        "The file now has a password to modify. Close the workbook and open it again." => {
+            "이제 파일에 쓰기 암호가 있습니다. 통합 문서를 닫고 다시 여세요."
+        }
+        "This workbook has no file to refresh from. Save it first." => "새로 고칠 파일이 없습니다. 먼저 저장하세요.",
+        "Refresh from File" => "파일에서 새로 고침",
+        "Refresh: read the file again (Ctrl+F5)" => "새로 고침: 파일을 다시 읽기 (Ctrl+F5)",
+        "Refreshed from the file" => "파일의 최신 내용으로 새로 고쳤습니다",
+        "This file was changed by another program. Refresh to see the changes." => {
+            "다른 프로그램에서 이 파일을 변경했습니다. 새로 고치면 변경된 내용을 볼 수 있습니다."
+        }
+        "{title} has unsaved changes. Refreshing discards them and shows what the file holds now. Do you want to refresh?" => {
+            "'{title}'에 저장하지 않은 변경 내용이 있습니다. 새로 고치면 이 변경 내용은 사라지고 파일에 저장된 내용이 표시됩니다. 새로 고치시겠습니까?"
+        }
         "Save As" => "다른 이름으로 저장",
         "Export" => "내보내기",
         "Minimize" => "최소화",

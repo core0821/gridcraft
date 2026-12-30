@@ -541,6 +541,11 @@ fn font_name_box_left_aligns_short_and_long_names() -> Result<(), String> {
             })
             .ok_or("font name was not painted inside its button")?;
         let inset = text_x - rect.left();
+        let arrow = h.output().shapes.iter().any(|shape| {
+            let drawn = shape.shape.visual_bounding_rect();
+            !matches!(shape.shape, egui::Shape::Text(_)) && drawn.width() < 16.0 && drawn.left() > rect.right() - 24.0 && rect.contains_rect(drawn)
+        });
+        assert!(arrow, "{name}: the box has no dropdown arrow at its right");
         assert!((0.0..=10.0).contains(&inset), "{name}: expected a small left inset, got {inset}");
     }
     Ok(())
@@ -552,9 +557,9 @@ fn control_keytips_open_dropdowns_and_run_handlers() {
     let mut h = harness(blank());
     sequence(&mut h, &[Key::H, Key::F, Key::F], false);
     assert!(h.state().message.is_none() && h.state().toast.is_none(), "HFF must not raise an error box");
-    // "Calibri" appears twice: once on the combo button (the current font) and
+    // The font's name appears twice: once on the combo button (the current font) and
     // once inside the opened dropdown — a single node would mean it stayed closed.
-    assert!(h.query_all_by_label("Calibri").count() >= 2, "HFF must open the font dropdown");
+    assert!(h.query_all_by_label(gridcraft_engine::NEW_WORKBOOK_FONT).count() >= 2, "HFF must open the font dropdown");
 
     // WVF toggles the formula bar: pure UI state, no engine command exists.
     let mut h = harness(blank());
@@ -589,6 +594,7 @@ fn editable_combos_filter_by_typing_and_move_by_arrows() {
 
     // Arrows alone move through the full list: Calibri -> Cambria -> Candara -> Consolas.
     let mut h = harness(blank());
+    h.state_mut().run("home.fontName", serde_json::json!({"name": "Calibri"})).expect("font name");
     sequence(&mut h, &[Key::H, Key::F, Key::F], false);
     h.run_steps(3);
     for _ in 0..3 {

@@ -6,12 +6,14 @@ use super::{CommandSpec, Result, Session, always, bad, bool_param, cmd, edit, ha
 use crate::{DocState, EngineError};
 
 mod losses;
+mod reload;
 pub use losses::{SaveLosses, save_losses, xlsx_save_losses};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(noundo "file.new", "New Workbook", ["File"], Some("Cmd+N"), "{sample?: \"budget\"|\"sales\"|\"grades\"}", always, new_workbook),
         cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path} | {name, base64}, plus {password} for a password-protected workbook, {modifyPassword} for one with a password to modify (or {readOnly: true} to open it without; Save then asks for a new file), and {csvAsText?: bool} to keep every csv/tsv/txt field as text, with no number or date conversion (xlsx, xlsm, xls import, xlsb and ods data import, csv, tsv, txt, json)", always, open),
+        cmd!(noundo "file.reload", "Refresh from File", ["File"], Some("Ctrl+F5"), "{force?: bool} → {reloaded, path?, warnings?}: reads the active workbook's file again, for changes another program saved to it; unsaved changes ask first unless `force`", has_doc, reload::reload),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?} (xlsx by default; .csv/.tsv/.json/.html/.pdf by extension) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.save", p, save)),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path} (.xlsx, .csv, .tsv, .json, .html, or .pdf: a PDF of the active sheet) → {path, bytes, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported(s, "file.saveAs", p, save_as)),
         cmd!(query "file.saveBytes", "Encode Workbook", [], None, "{format?: xlsx|csv|tsv|json|html} → {base64, warnings?: what the format could not keep}", has_doc, |s, p| losses::reported_bytes(s, p, save_bytes)),
@@ -59,32 +61,27 @@ fn new_workbook(s: &mut Session, p: &Json) -> Result<Json> {
 
 /// Open a file or supplied bytes, then attach its document under the current session region.
 fn open(s: &mut Session, p: &Json) -> Result<Json> {
-    let (name, bytes, empty_placeholder) = if let Some(b) = str_param(p, "base64") {
-        (
-            str_param(p, "name").unwrap_or("Book.xlsx").to_string(),
-            crate::io::base64_decode(b).ok_or_else(|| bad("file.open", "invalid base64"))?,
-            false,
-        )
+    // Taken before the read, so a write that lands in between is noticed as a later change.
+    let disk = str_param(p, "path").filter(|_| str_param(p, "base64").is_none()).and_then(crate::io::disk_stamp);
+    let (name, bytes) = if let Some(b) = str_param(p, "base64") {
+        (str_param(p, "name").unwrap_or("Book.xlsx").to_string(), crate::io::base64_decode(b).ok_or_else(|| bad("file.open", "invalid base64"))?)
     } else if let Some(path) = str_param(p, "path") {
         // Already open? Switch to it.
         if let Some(i) = s.documents().iter().position(|d| d.path.as_deref() == Some(path)) {
             s.set_active(i);
             return Ok(json!({"index": i, "alreadyOpen": true}));
         }
-        let bytes = crate::io::read_file(path)?;
-        // Only an existing empty .xlsx on disk is a placeholder for a new workbook.
-        let empty_placeholder = bytes.is_empty()
-            && std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
-        (path.to_string(), bytes, empty_placeholder)
+        (path.to_string(), crate::io::read_file(path)?)
     } else {
         s.ui_requests.push(crate::UiRequest::Dialog("open".into(), json!({})));
         return ok();
     };
     let encrypted = gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Encrypted;
-    let (mut wb, warnings) = if empty_placeholder {
-        (gridcraft_model::Workbook::new(), Vec::new())
+    let csv_as_text = bool_param(p, "csvAsText").unwrap_or(false);
+    let (mut wb, warnings) = if str_param(p, "base64").is_some() {
+        crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), csv_as_text)?
     } else {
-        crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?
+        read_workbook(&name, &bytes, str_param(p, "password"), csv_as_text)?
     };
     // A password to modify: the right one or a read-only open, or the workbook doesn't open.
     let mut read_only = false;
@@ -132,9 +129,9 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     if read_only {
         doc.read_only_source = str_param(p, "path").map(str::to_string);
     }
-    if crate::io::FileKind::from_path(&name).is_none() && gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Xlsx {
-        doc.content_kind = Some(crate::io::FileKind::Xlsx);
-    }
+    doc.content_kind = content_kind(&name, &bytes);
+    doc.csv_as_text = csv_as_text;
+    doc.disk = disk;
     let i = s.add_document(doc);
     // The decrypted-workbook notice is for the info bar, not a message box.
     let shown: Vec<&str> = warnings.iter().map(String::as_str).filter(|w| *w != crate::io::DECRYPTED_NOTICE).collect();
@@ -149,6 +146,22 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
     Ok(
         json!({"index": i, "title": d.display_title(), "sheets": d.wb.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "warnings": warnings}),
     )
+}
+
+/// Reads the workbook in a file on disk. Only an existing empty .xlsx there is a placeholder for a
+/// new workbook.
+fn read_workbook(path: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool) -> Result<(gridcraft_model::Workbook, Vec<String>)> {
+    let xlsx = std::path::Path::new(path).extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
+    if bytes.is_empty() && xlsx {
+        return Ok((gridcraft_model::Workbook::new(), Vec::new()));
+    }
+    crate::io::open_bytes_with(path, bytes, password, csv_as_text)
+}
+
+/// The format of a workbook whose name does not say it.
+fn content_kind(name: &str, bytes: &[u8]) -> Option<crate::io::FileKind> {
+    (crate::io::FileKind::from_path(name).is_none() && gridcraft_xlsx::sniff(bytes) == gridcraft_xlsx::Format::Xlsx)
+        .then_some(crate::io::FileKind::Xlsx)
 }
 
 /// Whether two paths name one file, whatever their spelling (`./book.xlsx`, a symlink).
@@ -185,6 +198,7 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         None => crate::io::save_bytes(wb, &path)?,
     };
     crate::io::write_file(&path, &bytes)?;
+    let disk = crate::io::disk_stamp(&path);
     // Only a field the user was not told about yet raises the notice: a known path is no proof,
     // since a Distinct Count added after an earlier save is still unreported.
     let distinct = distinct_count_fields(wb);
@@ -203,6 +217,10 @@ fn save(s: &mut Session, p: &Json) -> Result<Json> {
         }
         d.saved = d.wb.clone();
         d.path = Some(path.clone());
+    }
+    // A copy in another file leaves what is known of the workbook's own file.
+    if d.path.as_deref() == Some(path.as_str()) {
+        d.disk = disk;
     }
     if distinct_notice {
         s.ui_requests.push(crate::UiRequest::Message(DISTINCT_COUNT_NOTICE.into()));

@@ -22,6 +22,7 @@ fn tree() -> Vec<(&'static str, Vec<Entry>)> {
                 ("Open…", "file.open", Some("CMD+O")),
                 ("-", "", None),
                 ("Close", "file.close", Some("CMD+W")),
+                ("Refresh from File", "file.reload", None),
                 ("Save", "file.save", Some("CMD+S")),
                 ("Save As…", "file.saveAs", Some("CMD+SHIFT+S")),
                 ("Export as PDF…", "file.exportPdf", None),

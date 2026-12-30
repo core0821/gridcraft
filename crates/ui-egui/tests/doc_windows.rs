@@ -637,3 +637,28 @@ fn quit_with_a_draft_in_one_window_and_unsaved_cells_in_another_asks_in_order_an
     assert_eq!(desk.app.session.documents().len(), 2);
     assert_eq!(desk.windows.shown_windows(), [w1, w2]);
 }
+
+/// Windows can keep a title bar in the system's dark colours after egui sent the app's theme once.
+#[test]
+fn on_windows_a_window_gets_its_theme_again_when_it_first_has_the_focus() {
+    let light = ViewportCommand::SetTheme(egui::SystemTheme::Light);
+    let mut desk = Desk::new(true);
+    desk.app.ui.dark = false;
+    let focus = |on: bool| {
+        INFOS.with(|i| i.borrow_mut().entry(ViewportId::ROOT).or_default().focused = Some(on));
+    };
+    focus(false);
+    desk.frames(3);
+    focus(true);
+    assert!(!sent_to(&desk.frame_with(|_, _| {}), ViewportId::ROOT, &light), "other systems need no repeat");
+    focus(false);
+    desk.ctx.set_os(egui::os::OperatingSystem::Windows);
+    desk.frames(1);
+    focus(true);
+    assert!(sent_to(&desk.frame_with(|_, _| {}), ViewportId::ROOT, &light));
+    // The focus events that Windows sends back for it start no loop, nor does coming back later.
+    for on in [true, false, true, true] {
+        focus(on);
+        assert!(!sent_to(&desk.frame_with(|_, _| {}), ViewportId::ROOT, &light));
+    }
+}

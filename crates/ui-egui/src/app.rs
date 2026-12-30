@@ -2,7 +2,7 @@
 use super::clock::monotonic_ms;
 use super::clock::now_ms;
 use super::services::{Chrome, Services};
-use super::state::{AfterSave, NoticeKind, OpenWindow, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetView};
+use super::state::{AfterSave, NoticeKind, OpenWindow, OverwriteAnswer, PendingSave, SaveAnswer, SaveLossAnswer, SaveRequest, SheetView};
 #[cfg(not(target_arch = "wasm32"))]
 use super::updates_ui;
 use super::{
@@ -94,6 +94,7 @@ impl SheetApp {
             cut_text: None,
             accepted_losses: Default::default(),
             held_losses: Default::default(),
+            overwrite_agreed: Default::default(),
             after_save: None,
             tab_run: None,
             macros: macro_ui::MacroUi::default(),
@@ -108,6 +109,8 @@ impl SheetApp {
             native_windows: false,
             arrange_windows: None,
             #[cfg(not(target_arch = "wasm32"))]
+            file_watch: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             updates_rt: Default::default(),
             framework_dialogs: Default::default(),
             framework_host: crate::framework::host(),
@@ -118,12 +121,13 @@ impl SheetApp {
     /// visuals. Workbook-specific fonts are bound later, once the scan is done (see [`logic`]).
     ///
     /// [`logic`]: SheetApp::logic
-    pub fn setup_context(ctx: &egui::Context, dark: bool) {
-        crate::fonts::start_scan();
-        Self::setup_context_for_language(ctx, dark, i18n::Language::En);
+    pub fn setup_context(ctx: &egui::Context, dark: bool, language: i18n::Language) {
+        crate::fonts::start_scan(ctx);
+        Self::setup_context_for_language(ctx, dark, language);
     }
 
-    /// Sets up fonts and visuals for a specific persisted interface language.
+    /// Sets up fonts and visuals for a specific persisted interface language, without listing the
+    /// machine's fonts: an app calls [`Self::setup_context`] at startup.
     pub fn setup_context_for_language(ctx: &egui::Context, dark: bool, language: i18n::Language) {
         #[cfg(target_arch = "wasm32")]
         crate::framework::install_web_fonts(ctx, language);
@@ -172,6 +176,8 @@ impl SheetApp {
         // Files read asynchronously (web file picker, dropped files).
         self.poll_async_opens();
         self.autosave(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::file_watch::tick(self, ctx);
         self.update_title(ctx);
         self.request_hidden_paint(ctx);
         // One window always shows a workbook, unless each workbook has a native window of its own

@@ -135,7 +135,7 @@ pub fn approx_text_width(text: &str, size: f32, bold: bool) -> f32 {
             'f' | 't' | 'r' | 'I' | ' ' | '(' | ')' | '-' => 0.38,
             'm' | 'w' | 'M' | 'W' => 0.85,
             c if c.is_ascii_uppercase() => 0.65,
-            c if c.is_ascii_digit() => 0.56,
+            c if c.is_ascii_digit() => 0.62,
             c if c.is_ascii() => 0.52,
             c if is_zero_width(c) => 0.0,
             c => arabic_em(c).unwrap_or(1.0),
@@ -180,7 +180,7 @@ fn arabic_em(c: char) -> Option<f32> {
         '\u{FDFD}' => Some(11.0),
         '\u{FBC3}'..='\u{FBD2}' | '\u{FD40}'..='\u{FD4F}' | '\u{FD90}'..='\u{FD91}' | '\u{FDC8}'..='\u{FDCF}' => Some(1.6),
         '\u{FDF0}'..='\u{FDFC}' | '\u{FDFE}'..='\u{FDFF}' => Some(1.2),
-        '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' => Some(0.56),
+        '\u{0660}'..='\u{0669}' | '\u{06F0}'..='\u{06F9}' => Some(0.62),
         '\u{0600}'..='\u{06FF}' | '\u{0750}'..='\u{077F}' | '\u{0870}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}' => Some(0.48),
         _ => None,
     }

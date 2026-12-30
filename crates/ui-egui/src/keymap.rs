@@ -320,6 +320,7 @@ fn lookup_function_shortcuts(ctx: LookupContext) -> Option<Shortcut> {
         F3 if plain && s => Shortcut::Dialog("insertFunction", json!({})),
         F3 if plain => Shortcut::Dialog("pasteName", json!({"shortcut": true})),
         F4 if cmd && !s => run("file.close"),
+        F5 if cmd && !s && !mac => run("file.reload"),
         F5 if plain && s => Shortcut::Dialog("find", json!({})),
         F5 if plain => Shortcut::Dialog("goTo", json!({})),
         F7 if plain && !s => Shortcut::Dialog("spelling", json!({})),

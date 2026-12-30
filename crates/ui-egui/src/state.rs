@@ -62,6 +62,14 @@ pub enum SaveLossAnswer {
     Cancel,
 }
 
+/// An answer to the question asked before a save over changes another program made to the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverwriteAnswer {
+    SaveAs,
+    Overwrite,
+    Cancel,
+}
+
 /// One open window, as View › Switch Windows and the macOS Window menu list it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenWindow {

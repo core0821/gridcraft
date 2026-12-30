@@ -27,6 +27,7 @@ mod insert_function;
 mod names;
 mod paste;
 mod ref_edit;
+mod save_changes;
 mod show;
 mod sort_dialog;
 mod spelling;
@@ -337,6 +338,12 @@ impl Dialog {
     /// The question a save asks first about what it would lose.
     pub(crate) fn save_loss(pending: crate::state::PendingSave) -> Dialog {
         Dialog { save: Some(pending), ..Dialog::custom("saveLoss", "Save Workbook", json!({})) }
+    }
+
+    /// The question a save asks first when another program changed the workbook's file.
+    pub(crate) fn overwrite(pending: crate::state::PendingSave, title: String) -> Dialog {
+        let d = Dialog::custom("overwriteFile", "Save Workbook", json!({"title": title}));
+        Dialog { save: Some(pending), focus_first_field: true, ..d }
     }
 
     pub(crate) fn validate_page_setup_target(&self, app: &SheetApp) -> Result<(), String> {
@@ -1228,7 +1235,16 @@ impl Dialog {
             "formatControl" => return crate::control_ui::open_format(app, &params),
             "controlQuestion" => return crate::control_ui::open_question(&params),
             "saveCopy" => Dialog::custom("saveCopy", "Save a Copy", json!({"format": p("format")})),
-            "saveChanges" => Dialog::custom("saveChanges", "Save Changes?", json!({"title": p("title"), "quit": p("quit")})),
+            "saveChanges" => {
+                let mut d = Dialog::custom("saveChanges", "Save Changes?", json!({"title": p("title"), "quit": p("quit")}));
+                d.focus_first_field = true;
+                d
+            }
+            "refreshFile" => {
+                let mut d = Dialog::custom("refreshFile", "Refresh from File", json!({"title": p("title")}));
+                d.focus_first_field = true;
+                d
+            }
             "start" => Dialog::custom("start", "GridCraft", json!({})),
             "comments" => {
                 app.grid.pane = None;

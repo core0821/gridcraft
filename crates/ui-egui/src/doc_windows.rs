@@ -36,13 +36,54 @@ pub struct DocWindows {
     quit_with_last_window: bool,
     /// The root viewport is hidden because no window is open.
     root_hidden: bool,
+    title_bars: TitleBarThemes,
+}
+
+/// The windows whose title bar got the theme again (see [`TitleBarThemes::sync`]).
+#[derive(Default)]
+struct TitleBarThemes(std::collections::HashSet<egui::ViewportId>);
+
+impl TitleBarThemes {
+    /// Windows gives a new window the system's light or dark title bar. egui sends the app's theme
+    /// once, before the window shows, and the title bar can keep its old colours (dark behind dark
+    /// text) until the window is next activated. So each window gets its theme once more when it
+    /// first has the focus. Not every time: Windows reports the focus lost and gained again for it,
+    /// which would interrupt a drag that starts with the click into the window.
+    fn sync(&mut self, ctx: &egui::Context) {
+        if ctx.os() != egui::os::OperatingSystem::Windows {
+            return;
+        }
+        let theme = match ctx.options(|o| o.theme_preference) {
+            egui::ThemePreference::System => egui::SystemTheme::SystemDefault,
+            egui::ThemePreference::Dark => egui::SystemTheme::Dark,
+            egui::ThemePreference::Light => egui::SystemTheme::Light,
+        };
+        let (open, focused) = ctx.input(|i| {
+            let viewports = &i.raw.viewports;
+            let focused = viewports.iter().filter(|(_, info)| info.focused == Some(true));
+            (viewports.keys().copied().collect::<Vec<_>>(), focused.map(|(id, _)| *id).collect::<Vec<_>>())
+        });
+        self.0.retain(|id| open.contains(id));
+        for id in focused {
+            if self.0.insert(id) {
+                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::SetTheme(theme));
+            }
+        }
+    }
 }
 
 impl DocWindows {
     /// Takes over `app`'s windows. `base` is the root window's builder, used for new windows.
     pub fn new(app: &mut SheetApp, base: egui::ViewportBuilder, quit_with_last_window: bool) -> DocWindows {
         app.native_windows = true;
-        DocWindows { list: WindowList::new(), viewports: Viewports::default(), base, quit_with_last_window, root_hidden: false }
+        DocWindows {
+            list: WindowList::new(),
+            viewports: Viewports::default(),
+            base,
+            quit_with_last_window,
+            root_hidden: false,
+            title_bars: TitleBarThemes::default(),
+        }
     }
 
     /// The platform default for the last window closing: macOS keeps running, others quit.
@@ -80,6 +121,7 @@ impl DocWindows {
     /// the logic then): shows windows created or opened by menu commands, files and scripts.
     pub fn logic(&mut self, app: &mut SheetApp, ctx: &egui::Context) {
         self.sync(app, ctx);
+        self.title_bars.sync(ctx);
         if let Some((arrange, windows)) = app.arrange_windows.take() {
             self.arrange(ctx, &arrange, &windows);
         }

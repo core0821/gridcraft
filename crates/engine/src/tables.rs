@@ -538,11 +538,12 @@ fn grow_down(
     };
     // Cells whose own style is at most a number format (one typing a date or a percentage
     // gives): an entry there takes the column's format; anything more was pasted on purpose.
+    let normal = Style { num_fmt: Default::default(), ..cx.wb.styles.get(gridcraft_model::StyleId::DEFAULT).clone() };
     let plain: std::collections::HashSet<CellRef> = match cx.wb.sheet(si) {
         Some(sh) => new_cells
             .iter()
             .copied()
-            .filter(|&tc| Style { num_fmt: Default::default(), ..cx.wb.styles.get(sh.style_id(tc)).clone() } == Style::default())
+            .filter(|&tc| Style { num_fmt: Default::default(), ..cx.wb.styles.get(sh.style_id(tc)).clone() } == normal)
             .collect(),
         None => return,
     };

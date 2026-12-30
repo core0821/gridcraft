@@ -487,12 +487,12 @@ pub fn font_definitions_for_language(language: crate::i18n::Language) -> FontDef
     font_definitions_with(language, &[])
 }
 
-/// The bundled faces plus the pinned craft-fonts faces, with no system-font probing or installed
+/// The bundled faces (the application's font and egui's) plus the pinned craft-fonts faces, with no system-font probing or installed
 /// workbook-font binding.
 ///
 /// Integration tests use this through their shared harness, so a minimal CI image and a developer
 /// machine see the same font set. Craft-fonts remains a pinned build input rather than a repository
-/// asset; without it only egui's bundled faces are available, which is the documented no-font mode.
+/// asset; without it only those bundled faces are available, which is the documented no-font mode.
 pub fn pinned_font_definitions() -> FontDefinitions {
     font_definitions_impl(crate::i18n::Language::En, Vec::new(), false)
 }
@@ -528,6 +528,7 @@ pub(super) fn font_definitions_impl(
         Vec::new()
     };
     let hack = fonts.font_data.contains_key(HACK).then_some(HACK);
+    crate::fonts::add_app_faces(&mut fonts);
     for role in [UI, UI_BOLD, CELL, CELL_BOLD, CELL_ITALIC, CELL_BOLD_ITALIC, SERIF, MONO, MATH, MATH_ITALIC, MATH_BOLD] {
         let chain = build_role_chain(&mut fonts, role, &base_prop, &base_mono, &fallback, hack, system);
         fonts.families.insert(FontFamily::Name(role.into()), chain);
@@ -546,6 +547,7 @@ pub(super) fn font_definitions_impl(
     // definitions have no semibold family.
     let proportional = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     fonts.families.insert(craft_ui::fonts::FontRef::signature().family(), proportional);
+    bound.extend(crate::fonts::bind_app_font(&mut fonts));
     // Installed workbook fonts, so a cell's chosen font actually renders in it. They are bound
     // after the proportional chain has the script faces, which their chains end with.
     for (family, faces) in installed {
@@ -580,6 +582,11 @@ fn build_role_chain(
     let refs: Vec<(&str, u32)> = paths.iter().map(|(p, i)| (p.as_str(), *i)).collect();
     let mut chain: Vec<String> = Vec::new();
     let loaded = if system { try_load(&refs) } else { None };
+    // The interface is set in the application's font, with the system's behind it for the scripts
+    // it lacks.
+    if role == UI || role == UI_BOLD {
+        chain.extend(crate::fonts::app_face(role == UI_BOLD).map(str::to_string));
+    }
     if let Some(mut fd) = loaded {
         // Helvetica Neue Bold's own TrueType hints close Cyrillic е into ө at 13 pt on a Retina
         // screen (#1184). Core Text never runs them, so this draws it the way macOS does.

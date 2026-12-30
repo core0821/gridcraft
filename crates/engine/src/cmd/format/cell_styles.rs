@@ -4,8 +4,8 @@ use super::{
 
 /// Built-in cell styles (our own palette).
 pub fn builtin_cell_style(name: &str, theme: &Theme) -> Option<Style> {
-    let _ = theme;
     let mut s = Style::default();
+    s.font.name = theme.minor_font.clone();
     let accent = |i: u8, tint: i16| Color::Theme(i, tint);
     match name {
         "Normal" => {}

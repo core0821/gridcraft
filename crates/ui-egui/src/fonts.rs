@@ -217,15 +217,18 @@ fn catalog_now() -> Option<&'static [Face]> {
 }
 
 /// Start cataloging the installed fonts on a background thread, so the first frame doesn't wait for
-/// it. A no-op on wasm and after the scan has started.
-pub fn start_scan() {
+/// it, and repaint `ctx` once they are listed: an idle window would not notice otherwise. A no-op on
+/// wasm and after the scan has started.
+pub fn start_scan(ctx: &egui::Context) {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
         #[cfg(not(target_arch = "wasm32"))]
         if CATALOG.get().is_none() {
+            let ctx = ctx.clone();
             // A failed spawn leaves the scan to the first blocking lookup.
-            let _ = std::thread::Builder::new().name("font-scan".into()).spawn(|| {
+            let _ = std::thread::Builder::new().name("font-scan".into()).spawn(move || {
                 catalog();
+                ctx.request_repaint();
             });
         }
     });
@@ -284,21 +287,46 @@ fn installed_in(cat: &[Face], names: &[String]) -> Vec<String> {
 }
 
 /// The font list a combo box shows: the standard [`crate::ribbon::FONTS`] names first (what Excel
-/// offers, and what we substitute), then every other installed family A–Z. Never blocks: until the
-/// background scan finishes it returns just the standard names.
-pub fn families() -> Vec<String> {
-    let mut out: Vec<String> = crate::ribbon::FONTS.iter().map(|s| s.to_string()).collect();
-    let Some(cat) = catalog_now() else { return out };
-    let mut seen: HashSet<String> = out.iter().map(|s| s.to_lowercase()).collect();
-    let mut installed: Vec<String> = cat.iter().map(|f| f.family.clone()).collect();
-    installed.sort_by_key(|a| a.to_lowercase());
-    installed.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    for f in installed {
-        if seen.insert(f.to_lowercase()) {
-            out.push(f);
+/// offers, and what we substitute), then every other installed family A–Z. When the interface or
+/// the computer is Korean, the families with a Korean name (`맑은 고딕`) lead the list under it.
+/// Never blocks: until the background scan finishes it returns just the standard names. The
+/// installed fonts are listed once per run, so the ribbon can ask every frame.
+pub fn families(language: crate::i18n::Language) -> std::borrow::Cow<'static, [String]> {
+    static SYSTEM_KOREAN: OnceLock<bool> = OnceLock::new();
+    static LISTS: [OnceLock<Vec<String>>; 2] = [const { OnceLock::new() }; 2];
+    use crate::i18n::Language;
+    let Some(cat) = catalog_now() else { return families_in(&[], false).into() };
+    let korean = language == Language::Ko || *SYSTEM_KOREAN.get_or_init(|| Language::system() == Language::Ko);
+    LISTS[usize::from(korean)].get_or_init(|| families_in(cat, korean)).as_slice().into()
+}
+
+/// [`families`] over a given catalog.
+fn families_in(cat: &[Face], korean: bool) -> Vec<String> {
+    let standard: Vec<String> = crate::ribbon::FONTS.iter().map(|s| s.to_string()).collect();
+    let mut seen: HashSet<String> = standard.iter().map(|s| s.to_lowercase()).collect();
+    let mut groups: std::collections::BTreeMap<String, Vec<&Face>> = std::collections::BTreeMap::new();
+    for face in cat {
+        groups.entry(face.family.to_lowercase()).or_default().push(face);
+    }
+    let (mut hangul, mut rest) = (Vec::new(), Vec::new());
+    for (key, faces) in groups {
+        if !seen.insert(key) {
+            continue;
+        }
+        match korean_name(&faces).filter(|_| korean) {
+            Some(name) => hangul.push(name.to_string()),
+            None => rest.extend(faces.first().map(|f| f.family.clone())),
         }
     }
-    out
+    hangul.sort();
+    hangul.dedup();
+    hangul.into_iter().chain(standard).chain(rest).collect()
+}
+
+/// The Korean name every one of a family's faces goes by, so choosing it still finds its bold.
+fn korean_name<'a>(faces: &[&'a Face]) -> Option<&'a str> {
+    let hangul = |s: &str| s.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c));
+    faces.first()?.names.iter().map(String::as_str).find(|n| hangul(n) && faces.iter().all(|f| f.answers_to(n)))
 }
 
 /// The egui family name for one role of one family: `fnt:{family}:{b|n}{i|n}`.
@@ -310,8 +338,13 @@ pub fn role_key(family: &str, bold: bool, italic: bool) -> String {
 /// fall back to the family's regular face, so every bound role has data behind it.
 fn pick_face(faces: &[Face], bold: bool, italic: bool) -> Option<&Face> {
     let regular = || faces.iter().find(|f| !f.italic && (f.weight - 400.0).abs() < 1.0);
+    // The nearest weight: a family with nine weights has a Thin Italic and a SemiBold too.
     let exact = |wanted_bold: bool, wanted_italic: bool| {
-        faces.iter().find(|f| f.italic == wanted_italic && if wanted_bold { f.weight >= 600.0 } else { f.weight < 600.0 })
+        let target = if wanted_bold { 700.0 } else { 400.0 };
+        faces
+            .iter()
+            .filter(|f| f.italic == wanted_italic && (f.weight >= 600.0) == wanted_bold)
+            .min_by(|a, b| (a.weight - target).abs().total_cmp(&(b.weight - target).abs()))
     };
     (match (bold, italic) {
         (true, true) => exact(true, true).or_else(|| exact(true, false)).or_else(|| exact(false, true)),
@@ -371,6 +404,47 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
         set_synthetic(&role, SLANT, italic && !drawn.italic);
         set_synthetic(&role, BOLD, bold && (face_key(drawn) != face_key(primary) || !own_bold));
         chain.extend(base.iter().cloned());
+        fonts.families.insert(egui::FontFamily::Name(role.clone().into()), chain);
+        bound.push(role);
+    }
+    bound
+}
+
+/// The application's own font, embedded so the interface and new workbooks look the same whether or
+/// not it is installed. Web builds leave it out for their download size.
+pub const APP_FONT: &str = gridcraft_engine::NEW_WORKBOOK_FONT;
+
+#[cfg(not(target_arch = "wasm32"))]
+const APP_FACES: [(&str, &[u8]); 2] = [
+    ("app-regular", include_bytes!("../assets/fonts/pretendard/Pretendard-Regular.otf")),
+    ("app-bold", include_bytes!("../assets/fonts/pretendard/Pretendard-Bold.otf")),
+];
+#[cfg(target_arch = "wasm32")]
+const APP_FACES: [(&str, &[u8]); 0] = [];
+
+/// Adds the embedded [`APP_FONT`] faces' data to `fonts`.
+pub(crate) fn add_app_faces(fonts: &mut egui::FontDefinitions) {
+    for (key, bytes) in APP_FACES {
+        fonts.font_data.insert(key.into(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    }
+}
+
+/// The [`egui::FontDefinitions`] key of the embedded face for a weight, when this build has it.
+pub(crate) fn app_face(bold: bool) -> Option<&'static str> {
+    APP_FACES.get(usize::from(bold)).map(|(key, _)| *key)
+}
+
+/// Binds [`APP_FONT`] to its embedded faces for cells, as [`bind_faces`] does an installed family:
+/// it has no italic, so italic text is slanted. Returns the bound role keys.
+pub(crate) fn bind_app_font(fonts: &mut egui::FontDefinitions) -> Vec<String> {
+    let base: Vec<String> = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut bound = Vec::new();
+    for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let Some(key) = app_face(bold) else { continue };
+        let role = role_key(APP_FONT, bold, italic);
+        set_synthetic(&role, SLANT, italic);
+        set_synthetic(&role, BOLD, false);
+        let chain = std::iter::once(key.to_string()).chain(base.iter().filter(|k| *k != key).cloned()).collect();
         fonts.families.insert(egui::FontFamily::Name(role.clone().into()), chain);
         bound.push(role);
     }
@@ -683,6 +757,34 @@ mod tests {
         let used: Vec<String> = ["맑은 고딕", "Malgun Gothic", "Not Installed", "맑은 고딕", "malgun gothic"].map(String::from).to_vec();
         assert_eq!(installed_in(&cat, &used), ["Malgun Gothic", "malgun gothic", "맑은 고딕"]);
         assert!(installed_in(&[], &used).is_empty());
+    }
+
+    #[test]
+    fn the_font_list_offers_installed_families_and_korean_names_first() {
+        let cat = [
+            face("Malgun Gothic", &["Malgun Gothic", "맑은 고딕"], "malgun.ttf", 400.0),
+            face("Malgun Gothic", &["Malgun Gothic", "맑은 고딕"], "malgunbd.ttf", 700.0),
+            // A Korean name only one weight has would lose the others: the family keeps its own name.
+            face("Mixed", &["Mixed"], "mixed.ttf", 400.0),
+            face("Mixed", &["Mixed", "섞인 굵은"], "mixedbd.ttf", 700.0),
+            face("arial", &["arial"], "arial.ttf", 400.0),
+        ];
+        let list = families_in(&cat, true);
+        assert_eq!(list.first().map(String::as_str), Some("맑은 고딕"));
+        assert!(!list.iter().any(|f| f == "Malgun Gothic" || f == "섞인 굵은"), "{list:?}");
+        assert!(list.iter().any(|f| f == "Mixed"));
+        assert_eq!(list.iter().filter(|f| f.eq_ignore_ascii_case("arial")).count(), 1, "a standard name is listed once");
+        assert!(families_in(&cat, false).iter().any(|f| f == "Malgun Gothic"));
+    }
+
+    #[test]
+    fn a_role_takes_the_nearest_weight() {
+        let mut faces: Vec<Face> = [100.0, 400.0, 600.0, 700.0, 900.0].map(|w| face("Nine", &["Nine"], "nine.otf", w)).to_vec();
+        faces.extend([100.0, 400.0, 600.0, 700.0].map(|w| Face { italic: true, ..face("Nine", &["Nine"], "nine-i.otf", w) }));
+        for (bold, italic, weight) in [(false, false, 400.0), (true, false, 700.0), (false, true, 400.0), (true, true, 700.0)] {
+            let picked = pick_face(&faces, bold, italic).map(|f| (f.weight, f.italic));
+            assert_eq!(picked, Some((weight, italic)));
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
