@@ -98,7 +98,6 @@ fn korean_composition_goes_on_while_the_entry_grows() {
     h.state_mut().begin_edit(Some("가\n".into()), true);
     h.run_steps(4);
     let before = bar(&h).entry.height();
-    h.input_mut().events.push(Event::Ime(ImeEvent::Enabled));
     // Long enough to wrap onto more lines in the middle of the composition.
     let long = "한글".repeat(120);
     for preedit in ["ㅎ", "하", "한", &long] {
